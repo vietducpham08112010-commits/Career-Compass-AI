@@ -1,0 +1,7 @@
+{
+  "name": "Career Compass AI",
+  "description": "A comprehensive career guidance platform featuring AI-powered chat and real-time voice consultations to help you find your professional path.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
