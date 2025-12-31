@@ -1,31 +1,23 @@
-
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { UserProfile, translations, ViewType, loadingSteps } from '../types.ts';
+import { Logo } from './Logo.tsx';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
-import { UserProfile, translations } from '../types';
-import { Logo } from './Logo';
-
-interface VoiceInterfaceProps {
-  user: UserProfile;
-}
-
-// Helper functions for Gemini Live API audio handling
-function decode(base64: string) {
-  const binaryString = atob(base64);
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  return bytes;
-}
 
 function encode(bytes: Uint8Array) {
   let binary = '';
-  const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
+  for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
+}
+
+function decode(base64: string) {
+  const binaryString = atob(base64);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
 }
 
 async function decodeAudioData(
@@ -47,74 +39,89 @@ async function decodeAudioData(
   return buffer;
 }
 
-export const VoiceInterface: React.FC<VoiceInterfaceProps> = ({ user }) => {
-  const t = translations[user.language];
+interface VoiceInterfaceProps {
+  user: UserProfile;
+  onNavigate: (view: ViewType) => void;
+}
+
+export const VoiceInterface: React.FC<VoiceInterfaceProps> = ({ user, onNavigate }) => {
+  const t = translations['vi'];
   const [isActive, setIsActive] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [audioLevel, setAudioLevel] = useState<number[]>(new Array(30).fill(5));
-  const [transcription, setTranscription] = useState<{ user: string; model: string }>({ user: '', model: '' });
+  const [audioLevel, setAudioLevel] = useState<number[]>(new Array(40).fill(5));
+  const [transcription, setTranscription] = useState({ user: '', model: '' });
+  const [loadingStep, setLoadingStep] = useState(0);
   
-  const audioContextRef = useRef<AudioContext | null>(null);
+  const sessionPromiseRef = useRef<Promise<any> | null>(null);
+  const inputAudioContextRef = useRef<AudioContext | null>(null);
   const outputAudioContextRef = useRef<AudioContext | null>(null);
-  const sessionRef = useRef<any>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
   const nextStartTimeRef = useRef<number>(0);
-  const audioSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
-
-  const updateVisualizer = useCallback(() => {
-    if (analyserRef.current) {
-      const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
-      analyserRef.current.getByteFrequencyData(dataArray);
-      const newLevels = [];
-      const step = Math.floor(dataArray.length / 30);
-      for (let i = 0; i < 30; i++) {
-        let sum = 0;
-        for (let j = 0; j < step; j++) sum += dataArray[i * step + j];
-        newLevels.push(Math.max(8, (sum / step / 255) * 120));
-      }
-      setAudioLevel(newLevels);
-    } else if (isActive) {
-      setAudioLevel(prev => prev.map(() => 8 + Math.random() * 15));
-    }
-    animationFrameRef.current = requestAnimationFrame(updateVisualizer);
-  }, [isActive]);
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const animationFrameRef = useRef<number>(0);
 
   useEffect(() => {
-    if (isActive) updateVisualizer();
-    else if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-    return () => { if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current); };
-  }, [isActive, updateVisualizer]);
+    let interval: any;
+    if (isConnecting) {
+      setLoadingStep(0);
+      interval = setInterval(() => {
+        setLoadingStep(prev => (prev + 1) % loadingSteps.vi.length);
+      }, 1500);
+    }
+    return () => clearInterval(interval);
+  }, [isConnecting]);
 
-  const stopConsultation = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.close();
-    if (audioContextRef.current) audioContextRef.current.close();
-    if (outputAudioContextRef.current) outputAudioContextRef.current.close();
+  const stopSession = useCallback(async () => {
+    cancelAnimationFrame(animationFrameRef.current);
     
-    // Stop all active audio sources
-    audioSourcesRef.current.forEach(source => {
-      try { source.stop(); } catch (e) {}
-    });
-    audioSourcesRef.current.clear();
-    nextStartTimeRef.current = 0;
-
+    if (sessionPromiseRef.current) {
+      try { 
+        const session = await sessionPromiseRef.current;
+        session.close(); 
+      } catch (e) { console.error("Session close error", e); }
+      sessionPromiseRef.current = null;
+    }
+    
+    if (inputAudioContextRef.current && inputAudioContextRef.current.state !== 'closed') {
+      try { await inputAudioContextRef.current.close(); } catch (e) {}
+    }
+    inputAudioContextRef.current = null;
+    
+    if (outputAudioContextRef.current && outputAudioContextRef.current.state !== 'closed') {
+      try { await outputAudioContextRef.current.close(); } catch (e) {}
+    }
+    outputAudioContextRef.current = null;
+    
+    if (activeSourcesRef.current) {
+      activeSourcesRef.current.forEach(s => { try { s.stop(); } catch(e) {} });
+      activeSourcesRef.current.clear();
+    }
+    
+    analyserRef.current = null;
     setIsActive(false);
     setIsConnecting(false);
-    setTranscription({ user: '', model: '' });
+    setAudioLevel(new Array(40).fill(5));
   }, []);
 
-  const startConsultation = async () => {
+  const startSession = async () => {
+    if (isConnecting || isActive) return;
     setIsConnecting(true);
-    setErrorMessage(null);
+
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const inputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
-      const outputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-      audioContextRef.current = inputCtx;
-      outputAudioContextRef.current = outputCtx;
+      const apiKey = process.env.API_KEY;
+      if (!apiKey) throw new Error("API Key chưa được cấu hình.");
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      
+      const ai = new GoogleGenAI({ apiKey });
+      const AudioCtx = (window.AudioContext || (window as any).webkitAudioContext);
+      
+      const inputCtx = new AudioCtx({ sampleRate: 16000 });
+      const outputCtx = new AudioCtx({ sampleRate: 24000 });
+      
+      inputAudioContextRef.current = inputCtx;
+      outputAudioContextRef.current = outputCtx;
+      
       const analyser = inputCtx.createAnalyser();
       analyser.fftSize = 256;
       analyserRef.current = analyser;
@@ -125,175 +132,192 @@ export const VoiceInterface: React.FC<VoiceInterfaceProps> = ({ user }) => {
           onopen: () => {
             setIsConnecting(false);
             setIsActive(true);
-            const source = inputCtx.createMediaStreamSource(stream);
+            if (!inputAudioContextRef.current) return;
+            
+            const source = inputAudioContextRef.current.createMediaStreamSource(stream);
             source.connect(analyser);
 
-            // Setup real-time audio input streaming
-            const scriptProcessor = inputCtx.createScriptProcessor(4096, 1, 1);
-            scriptProcessor.onaudioprocess = (audioProcessingEvent) => {
-              const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
+            const processor = inputAudioContextRef.current.createScriptProcessor(4096, 1, 1);
+            
+            processor.onaudioprocess = (e) => {
+              const inputData = e.inputBuffer.getChannelData(0);
               const l = inputData.length;
               const int16 = new Int16Array(l);
               for (let i = 0; i < l; i++) {
-                int16[i] = inputData[i] * 32768;
+                int16[i] = Math.max(-1, Math.min(1, inputData[i])) * 32768;
               }
               const pcmBlob = {
                 data: encode(new Uint8Array(int16.buffer)),
                 mimeType: 'audio/pcm;rate=16000',
               };
-              // Follow guideline: Solely rely on sessionPromise resolves
-              sessionPromise.then((session) => {
-                session.sendRealtimeInput({ media: pcmBlob });
+              
+              sessionPromise.then(session => {
+                try {
+                  session.sendRealtimeInput({ media: pcmBlob });
+                } catch(err) {
+                  // Session might be closed
+                }
               });
             };
-            source.connect(scriptProcessor);
-            scriptProcessor.connect(inputCtx.destination);
+            
+            source.connect(processor);
+            processor.connect(inputAudioContextRef.current.destination);
           },
           onmessage: async (message: LiveServerMessage) => {
-             // Handle transcriptions
-             if (message.serverContent?.inputTranscription) {
-               setTranscription(p => ({ ...p, user: message.serverContent?.inputTranscription?.text || '' }));
-             }
-             if (message.serverContent?.outputTranscription) {
-               setTranscription(p => ({ ...p, model: (p.model + message.serverContent?.outputTranscription?.text).slice(-150) }));
-             }
+            const audioData = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+            if (audioData && outputAudioContextRef.current) {
+              const ctx = outputAudioContextRef.current;
+              nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
+              
+              const buffer = await decodeAudioData(decode(audioData), ctx, 24000, 1);
+              const source = ctx.createBufferSource();
+              source.buffer = buffer;
+              source.connect(ctx.destination);
+              source.onended = () => {
+                if (activeSourcesRef.current) activeSourcesRef.current.delete(source);
+              };
+              source.start(nextStartTimeRef.current);
+              nextStartTimeRef.current += buffer.duration;
+              if (activeSourcesRef.current) activeSourcesRef.current.add(source);
+            }
 
-             // Handle audio output bytes
-             const base64EncodedAudioString = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
-             if (base64EncodedAudioString && outputAudioContextRef.current) {
-               const ctx = outputAudioContextRef.current;
-               nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
-               
-               const audioBuffer = await decodeAudioData(
-                 decode(base64EncodedAudioString),
-                 ctx,
-                 24000,
-                 1,
-               );
-               const source = ctx.createBufferSource();
-               source.buffer = audioBuffer;
-               source.connect(ctx.destination);
-               source.addEventListener('ended', () => {
-                 audioSourcesRef.current.delete(source);
-               });
+            if (message.serverContent?.interrupted) {
+              if (activeSourcesRef.current) {
+                activeSourcesRef.current.forEach(s => { try { s.stop(); } catch(e) {} });
+                activeSourcesRef.current.clear();
+              }
+              nextStartTimeRef.current = 0;
+            }
 
-               source.start(nextStartTimeRef.current);
-               nextStartTimeRef.current = nextStartTimeRef.current + audioBuffer.duration;
-               audioSourcesRef.current.add(source);
-             }
-
-             // Handle interruptions
-             if (message.serverContent?.interrupted) {
-               audioSourcesRef.current.forEach(source => {
-                 try { source.stop(); } catch (e) {}
-               });
-               audioSourcesRef.current.clear();
-               nextStartTimeRef.current = 0;
-             }
+            if (message.serverContent?.inputTranscription) {
+              const text = message.serverContent.inputTranscription.text || '';
+              setTranscription(p => ({ ...p, user: p.user + text }));
+            }
+            if (message.serverContent?.outputTranscription) {
+              const text = message.serverContent.outputTranscription.text || '';
+              setTranscription(p => ({ ...p, model: p.model + text }));
+            }
+            if (message.serverContent?.turnComplete) {
+               setTimeout(() => {
+                  setTranscription({ user: '', model: '' });
+               }, 3000); 
+            }
           },
-          onerror: (e) => {
-            console.error('Gemini Live API Error:', e);
-            stopConsultation();
-          },
-          onclose: () => setIsActive(false),
+          onclose: () => stopSession(),
+          onerror: (e) => { 
+            console.error(e); 
+            stopSession(); 
+            alert("Lỗi kết nối Gemini Live: " + JSON.stringify(e));
+          }
         },
-        config: { 
-          responseModalities: [Modality.AUDIO], 
-          inputAudioTranscription: {}, 
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } } },
+          systemInstruction: `Bạn là Career Compass AI. Tên người dùng: ${user.name}. Tư vấn hướng nghiệp ngắn gọn, thân thiện.`,
+          inputAudioTranscription: {},
           outputAudioTranscription: {},
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } }
-          },
-          systemInstruction: `Bạn là Career Compass AI Coach. Hãy tư vấn bằng tiếng Việt một cách thông thái, chuyên nghiệp và đầy cảm hứng về định hướng nghề nghiệp.`
         }
       });
-      sessionRef.current = await sessionPromise;
-    } catch (err) {
-      console.error('Failed to start consultation:', err);
+
+      sessionPromiseRef.current = sessionPromise;
+
+    } catch (err: any) {
+      console.error(err);
       setIsConnecting(false);
-      setErrorMessage(user.language === 'vi' ? "Cần cấp quyền Microphone" : "Microphone required");
+      alert("Không thể bắt đầu: " + (err.message || "Lỗi không xác định"));
     }
   };
 
-  return (
-    <div className="flex-1 flex flex-col items-center relative p-6 md:p-10 text-white min-h-full pb-20">
-      <div className="max-w-2xl w-full flex flex-col items-center pt-16 md:pt-20 z-10">
+  useEffect(() => {
+    const updateVisualizer = () => {
+      if (isActive && analyserRef.current) {
+        const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
+        analyserRef.current.getByteFrequencyData(dataArray);
         
-        {/* State Badge */}
-        <div className="mb-10 animate-reveal">
-          <div className="inline-flex items-center gap-3 px-6 py-3 rounded-full text-[9px] font-black uppercase tracking-[0.4em] bg-white/5 border border-white/10 glass">
-            <div className={`w-2.5 h-2.5 rounded-full ${isActive ? 'bg-indigo-400 animate-pulse shadow-[0_0_15px_#6366f1]' : 'bg-white/10'}`}></div>
-            {isActive ? t.listening : t.ready}
-          </div>
-        </div>
+        const levels = [];
+        for(let i = 0; i < 40; i++) {
+           const val = dataArray[i * 2] || 0;
+           levels.push(Math.max(5, (val / 255) * 100));
+        }
+        setAudioLevel(levels);
+      } else if (!isActive && !isConnecting) {
+        const now = Date.now();
+        setAudioLevel(Array.from({ length: 40 }, (_, i) => 8 + Math.sin(now * 0.003 + i * 0.3) * 6));
+      }
+      animationFrameRef.current = requestAnimationFrame(updateVisualizer);
+    };
+    
+    updateVisualizer();
+    return () => cancelAnimationFrame(animationFrameRef.current);
+  }, [isActive, isConnecting]);
 
-        {/* Visualizer - Hiệu ứng đồng tâm */}
-        <div className="relative h-64 md:h-[400px] w-full flex items-center justify-center mb-16">
-          {isActive && (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="w-48 h-48 md:w-80 md:h-80 rounded-full border border-indigo-500/20 animate-[ping_2s_infinite]"></div>
-              <div className="w-56 h-56 md:w-96 md:h-96 rounded-full border border-white/5 animate-[ping_3s_infinite]"></div>
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-white relative overflow-hidden animate-reveal">
+      <button 
+        onClick={() => { stopSession(); onNavigate(ViewType.DASHBOARD); }} 
+        className="absolute top-10 left-6 md:left-10 flex items-center gap-3 px-6 py-3 bg-white/5 border border-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest glass hover:bg-white/10 transition-all z-50 group"
+      >
+        <i className="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i> {t.backToChat || 'QUAY LẠI'}
+      </button>
+      
+      <div className="max-w-4xl w-full flex flex-col items-center justify-between h-[80vh]">
+        <div className="flex-1 flex flex-col items-center justify-center w-full">
+          <div className="relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-16">
+            <div className={`absolute inset-0 rounded-full border border-indigo-500/30 transition-all duration-1000 ${isActive ? 'scale-150 opacity-100 animate-[ping_3s_infinite]' : 'scale-100 opacity-20'}`}></div>
+            <div className={`absolute inset-0 rounded-full border border-cyan-500/20 transition-all duration-1000 delay-300 ${isActive ? 'scale-125 opacity-100 animate-[ping_3s_infinite]' : 'scale-100 opacity-20'}`}></div>
+
+            <div className={`bg-black/80 backdrop-blur-md rounded-full w-full h-full flex items-center justify-center border border-white/10 shadow-2xl transition-all duration-500 z-10 ${isActive ? 'shadow-[0_0_50px_rgba(99,102,241,0.3)]' : ''}`}>
+               <Logo size={isActive ? 200 : 140} isThinking={isActive || isConnecting} />
             </div>
-          )}
+          </div>
           
-          <div className="flex items-center gap-2 md:gap-3 px-6">
-            {audioLevel.map((level, i) => (
-              <div key={i} className={`w-1 md:w-2 rounded-full transition-all duration-300 ${isActive ? 'bg-indigo-400 shadow-[0_0_15px_#818cf8]' : 'bg-white/10'}`}
-                style={{ height: `${isActive ? level : 10}px`, opacity: 0.1 + (level/150) }}></div>
+          <div className="flex items-center justify-center gap-[3px] h-20 w-full max-w-lg mb-8">
+            {audioLevel.map((height, i) => (
+              <div 
+                key={i} 
+                className="w-1.5 rounded-full transition-all duration-75 ease-out" 
+                style={{ 
+                  height: `${height}%`, 
+                  opacity: isActive ? 0.8 : 0.3, 
+                  backgroundColor: isActive ? (height > 50 ? '#818cf8' : '#6366f1') : 'white' 
+                }} 
+              />
             ))}
           </div>
-          
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-             <div className={`${isActive ? 'scale-110' : 'scale-100'} transition-transform duration-1000`}>
-              <Logo size={isActive ? 100 : 80} isThinking={isActive} className="drop-shadow-[0_0_40px_rgba(99,102,241,0.4)]" />
-             </div>
+
+          <div className="text-center min-h-[100px] px-4 max-w-2xl w-full">
+            {isConnecting ? (
+              <div className="animate-reveal">
+                 <p className="text-xl md:text-2xl font-black text-indigo-400 animate-pulse tracking-wide uppercase shimmer-text">
+                   {loadingSteps.vi[loadingStep]}
+                 </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {transcription.user && (
+                  <p className="text-white/50 text-sm font-medium italic animate-reveal">
+                    <i className="fa-solid fa-user mr-2 text-[10px]"></i>
+                    {transcription.user}
+                  </p>
+                )}
+                {transcription.model && (
+                  <p className="text-xl md:text-2xl font-bold text-white animate-reveal leading-relaxed text-balance">
+                    {transcription.model}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Transcription Box */}
-        {(transcription.user || transcription.model) && (
-          <div className="w-full mb-12 animate-reveal">
-            <div className="bg-white/5 border border-white/10 rounded-[2.5rem] p-8 md:p-12 glass relative overflow-hidden glow-border scan-line">
-              <div className="absolute top-0 left-0 w-1.5 h-full bg-indigo-500 shadow-[0_0_20px_#6366f1]"></div>
-              {transcription.user && (
-                <p className="text-indigo-300 font-bold text-sm md:text-xl mb-6 opacity-60 italic leading-relaxed">"{transcription.user}"</p>
-              )}
-              {transcription.model && (
-                <p className="text-white font-black text-xl md:text-4xl tracking-tight leading-snug drop-shadow-sm">{transcription.model}</p>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Action Button */}
-        <div className="w-full max-w-sm animate-reveal stagger-1 px-4">
-          {!isActive ? (
-            <button 
-              onClick={startConsultation} 
-              disabled={isConnecting} 
-              className="w-full py-8 md:py-10 bg-white text-black rounded-[2.5rem] font-black text-xl md:text-3xl shadow-[0_30px_60px_-15px_rgba(255,255,255,0.2)] hover:scale-105 hover:bg-slate-50 active:scale-95 transition-all uppercase tracking-widest"
-            >
-               {isConnecting ? t.connecting : t.voiceStart}
-            </button>
-          ) : (
-            <button 
-              onClick={stopConsultation} 
-              className="w-full py-8 md:py-10 bg-rose-600 text-white rounded-[2.5rem] font-black text-xl md:text-3xl shadow-[0_20px_50px_rgba(225,29,72,0.3)] active:scale-95 transition-all uppercase tracking-widest"
-            >
-               {t.voiceEnd}
-            </button>
-          )}
-        </div>
-
-        {errorMessage && (
-          <p className="mt-8 text-rose-400 font-bold text-[10px] uppercase tracking-widest bg-rose-500/10 px-6 py-3 rounded-full border border-rose-500/20">
-            {errorMessage}
-          </p>
-        )}
-
-        <p className="text-center text-[8px] font-black text-white/10 mt-20 uppercase tracking-[0.4em] leading-loose max-w-md">
-          {t.disclaimer}
-        </p>
+        
+        <button 
+          onClick={isActive ? stopSession : startSession} 
+          disabled={isConnecting}
+          className={`px-16 py-6 md:px-24 md:py-8 rounded-[2.5rem] font-black text-xs uppercase tracking-[0.4em] transition-all shadow-xl active:scale-95 z-50 flex items-center gap-4 ${isActive ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/20' : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-500/20'} ${isConnecting ? 'opacity-50 cursor-not-allowed' : ''}`}
+        >
+          {isActive ? <i className="fa-solid fa-stop"></i> : <i className="fa-solid fa-microphone"></i>}
+          {isConnecting ? t.connecting : isActive ? t.voiceEnd : t.voiceStart}
+        </button>
       </div>
     </div>
   );

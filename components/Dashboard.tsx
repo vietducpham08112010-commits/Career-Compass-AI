@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
-import { UserProfile, ViewType, translations, careerQuotes } from '../types';
-import { Logo } from './Logo';
+import { UserProfile, ViewType, translations, careerQuotes } from '../types.ts';
+import { Logo } from './Logo.tsx';
 
 interface DashboardProps {
   user: UserProfile;
@@ -10,7 +10,7 @@ interface DashboardProps {
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({ user, onNavigate, onNewChat }) => {
-  const t = translations[user.language];
+  const t = translations['vi'];
   const [quote, setQuote] = useState(careerQuotes[0]);
 
   useEffect(() => {
@@ -18,97 +18,124 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onNavigate, onNewCha
     setQuote(randomQuote);
   }, []);
 
-  const trendingTopics = [
-    { label: 'Kỹ sư Trí tuệ nhân tạo', trend: 'Tăng 245%', icon: 'fa-brain', color: 'bg-indigo-600', desc: 'Dẫn dắt kỷ nguyên AI' },
-    { label: 'Chuyên gia Môi trường', trend: 'Tăng 182%', icon: 'fa-leaf', color: 'bg-emerald-500', desc: 'Kiến tạo tương lai xanh' },
-    { label: 'An ninh mạng', trend: 'Tăng 128%', icon: 'fa-user-shield', color: 'bg-slate-800', desc: 'Bảo vệ dữ liệu số' }
-  ];
-
   return (
-    <div className="flex-1 flex flex-col p-4 md:p-12 lg:p-16 overflow-y-auto custom-scrollbar relative z-10 bg-transparent">
-      <div className="max-w-6xl mx-auto w-full pt-12 md:pt-0">
-        
-        {/* Hero Section - Mobile Optimized */}
-        <div className="mb-12 md:mb-24 animate-reveal">
-          <div className="flex items-center gap-3 mb-6 md:mb-10">
-            <span className="h-[1px] w-8 md:w-14 bg-indigo-500 shadow-[0_0_10px_#6366f1]"></span>
-            <span className="text-[7px] md:text-[10px] font-black uppercase tracking-[0.4em] text-white/40">
-              {user.language === 'vi' ? 'HÀNH TRÌNH TƯƠNG LAI' : 'FUTURE JOURNEY'}
-            </span>
+    <div className="flex flex-col h-full w-full relative overflow-hidden bg-transparent">
+      {/* FIXED HEADER */}
+      <header className="flex-shrink-0 z-20 px-6 py-10 md:px-16 md:py-16 glass border-b border-white/5 bg-black/40">
+        <div className="max-w-7xl mx-auto w-full">
+          <div className="flex items-center gap-4 mb-10">
+            <span className="h-[2px] w-12 bg-indigo-500 rounded-full shadow-[0_0_10px_rgba(99,102,241,0.5)]"></span>
+            <span className="text-[10px] md:text-[12px] font-[1000] uppercase tracking-[0.5em] text-indigo-400">{t.homeTitle}</span>
           </div>
           
-          <div className="flex flex-col gap-6 md:gap-10">
-            <h1 className="text-4xl md:text-7xl lg:text-8xl font-[950] tracking-tighter leading-[1.1] text-white">
-              <span className="opacity-20 block text-2xl md:text-6xl mb-2">{t.heroGreeting}</span>
-              <div className="flex items-center gap-4 md:gap-10 flex-wrap">
-                <div className="bg-white/5 glass p-3 md:p-8 rounded-2xl md:rounded-[3rem] border border-white/10 shadow-2xl">
-                  <Logo size={32} className="md:w-[80px] md:h-[80px]" />
-                </div>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-200 to-indigo-400">Career Compass.</span>
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-12">
+            <div className="animate-reveal space-y-8">
+              <div className="flex flex-col gap-4">
+                <span className="text-white/40 text-xl md:text-3xl font-semibold italic tracking-tight block">
+                  {t.heroGreeting}
+                </span>
+                <h1 className="text-5xl sm:text-6xl md:text-8xl lg:text-9xl font-[1000] tracking-tighter leading-[0.9] shimmer-text uppercase">
+                  CAREER COMPASS AI
+                </h1>
               </div>
-            </h1>
-            <p className="text-sm md:text-xl font-medium max-w-2xl leading-relaxed text-white/50">
-              {t.heroSubtitle}
-            </p>
+              <p className="text-base md:text-2xl text-white/30 max-w-2xl leading-relaxed font-medium italic">
+                {t.heroSubtitle}
+              </p>
+            </div>
+            
+            <div className="hidden lg:flex items-center gap-4 px-8 py-5 bg-white/5 border border-white/10 rounded-[2rem] glass shadow-2xl">
+              <div className="w-3 h-3 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_15px_#10b981]"></div>
+              <span className="text-[12px] font-black text-white/50 uppercase tracking-[0.3em]">{t.aiCoachActive}</span>
+            </div>
           </div>
         </div>
+      </header>
 
-        {/* Action Cards - Stacked on mobile */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-12 mb-16 md:mb-28 animate-reveal stagger-1">
-          <button 
-            onClick={onNewChat}
-            className="group relative overflow-hidden rounded-[2rem] md:rounded-[3rem] p-6 md:p-12 text-left bg-white/5 border border-white/10 glass transition-all duration-500 hover:border-indigo-500/50 hover:-translate-y-2 active:scale-[0.98]"
-          >
-            <div className="w-12 h-12 md:w-16 md:h-16 rounded-xl md:rounded-2xl bg-white flex items-center justify-center mb-6 md:mb-10 shadow-xl">
-              <Logo size={24} className="md:w-[35px] md:h-[35px]" />
-            </div>
-            <h3 className="text-2xl md:text-4xl font-black mb-3 md:mb-6 text-white tracking-tight">{t.chatCardTitle}</h3>
-            <p className="text-xs md:text-lg font-medium mb-8 text-white/40 leading-snug">{t.chatCardDesc}</p>
-            <div className="flex items-center gap-3 text-[8px] md:text-[10px] font-black uppercase tracking-widest text-indigo-400 group-hover:gap-6 transition-all">
-              {user.language === 'vi' ? 'BẮT ĐẦU' : 'START NOW'} <i className="fa-solid fa-arrow-right"></i>
-            </div>
-          </button>
-
-          <button 
-            onClick={() => onNavigate(ViewType.VOICE)}
-            className="group relative overflow-hidden rounded-[2rem] md:rounded-[3rem] p-6 md:p-12 text-left bg-gradient-to-br from-indigo-600 to-purple-700 border border-white/10 transition-all duration-500 hover:shadow-[0_20px_50px_rgba(79,70,229,0.3)] hover:-translate-y-2 active:scale-[0.98]"
-          >
-            <div className="w-12 h-12 md:w-16 md:h-16 rounded-xl md:rounded-2xl bg-black/20 flex items-center justify-center mb-6 md:mb-10 border border-white/20">
-              <i className="fa-solid fa-microphone text-xl md:text-2xl text-white"></i>
-            </div>
-            <h3 className="text-2xl md:text-4xl font-black mb-3 md:mb-6 text-white tracking-tight">{t.voiceCardTitle}</h3>
-            <p className="text-xs md:text-lg font-medium mb-8 text-white/70 leading-snug">{t.voiceCardDesc}</p>
-            <div className="flex items-center gap-3 text-[8px] md:text-[10px] font-black uppercase tracking-widest text-white group-hover:gap-6 transition-all">
-              {user.language === 'vi' ? 'HỘI THOẠI AI' : 'AI TALK'} <i className="fa-solid fa-arrow-right"></i>
-            </div>
-          </button>
-        </div>
-
-        {/* Trending Careers Section */}
-        <div className="mb-12 animate-reveal stagger-2">
-          <h4 className="text-[9px] font-black uppercase tracking-[0.5em] mb-8 flex items-center gap-3 text-white/50">
-            <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse"></span>
-            {t.trending}
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {trendingTopics.map((topic, i) => (
-              <div key={i} className="p-6 rounded-2xl bg-white/5 border border-white/5 glass transition-all hover:bg-white/10">
-                <div className={`w-10 h-10 ${topic.color} rounded-lg flex items-center justify-center mb-4 shadow-lg`}>
-                  <i className={`fa-solid ${topic.icon} text-white`}></i>
-                </div>
-                <div className="text-sm font-black text-white mb-1 uppercase tracking-tight">{topic.label}</div>
-                <div className="text-[8px] font-bold text-indigo-400 uppercase tracking-widest">{topic.trend}</div>
+      {/* SCROLLABLE CONTENT */}
+      <div className="flex-1 overflow-y-auto scroll-smooth no-scrollbar p-6 md:p-16">
+        <div className="max-w-7xl mx-auto w-full space-y-20 md:space-y-32 pb-32">
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-14 animate-reveal" style={{ animationDelay: '0.2s' }}>
+            <button 
+              onClick={onNewChat}
+              className="group relative flex flex-col items-start p-12 md:p-16 rounded-[4.5rem] bg-white/[0.03] border border-white/10 hover:border-indigo-500/50 hover:bg-white/[0.06] transition-all duration-700 text-left glass shadow-2xl overflow-hidden hover:-translate-y-4"
+            >
+              <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/2 group-hover:bg-indigo-600/20 transition-all duration-1000"></div>
+              
+              <div className="relative z-10 w-24 h-24 md:w-32 md:h-32 rounded-[2.5rem] bg-black border border-white/10 flex items-center justify-center mb-12 group-hover:scale-110 group-hover:rotate-6 transition-all duration-500 shadow-2xl shadow-indigo-500/20">
+                <Logo size={80} />
               </div>
-            ))}
-          </div>
-        </div>
+              
+              <div className="relative z-10">
+                <h3 className="text-4xl md:text-6xl font-[1000] mb-6 tracking-tighter uppercase text-white group-hover:text-indigo-400 transition-colors leading-none">{t.chatCardTitle}</h3>
+                <p className="text-white/30 text-lg md:text-2xl mb-14 leading-relaxed font-medium group-hover:text-white/60 transition-colors max-w-sm">{t.chatCardDesc}</p>
+                <div className="flex items-center gap-6 text-[13px] font-black uppercase tracking-[0.5em] text-indigo-400 group-hover:gap-12 transition-all">
+                  {t.exploreMore} <i className="fa-solid fa-arrow-right-long text-3xl"></i>
+                </div>
+              </div>
+            </button>
 
-        {/* Quote - Simplified for Mobile */}
-        <div className="pb-12 animate-reveal stagger-3">
-          <div className="p-8 rounded-[2rem] bg-white/5 border border-white/5 text-center">
-            <p className="text-lg md:text-2xl font-black italic mb-4 leading-tight">"{quote.text}"</p>
-            <span className="text-[8px] font-black uppercase tracking-widest opacity-30">— {quote.author}</span>
+            <button 
+              onClick={() => onNavigate(ViewType.VOICE)}
+              className="group relative flex flex-col items-start p-12 md:p-16 rounded-[4.5rem] bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/30 transition-all duration-700 text-left shadow-[0_60px_120px_-20px_rgba(99,102,241,0.5)] overflow-hidden hover:-translate-y-4"
+            >
+              <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-cyan-400/20 rounded-full blur-[140px] translate-y-1/2 -translate-x-1/2"></div>
+              
+              <div className="relative z-10 w-24 h-24 md:w-32 md:h-32 rounded-[2.5rem] bg-white/10 backdrop-blur-md flex items-center justify-center mb-12 group-hover:scale-110 transition-transform duration-500 border border-white/20 shadow-2xl">
+                <i className="fa-solid fa-microphone-lines text-5xl md:text-7xl text-white"></i>
+              </div>
+              
+              <div className="relative z-10">
+                <h3 className="text-4xl md:text-6xl font-[1000] mb-6 tracking-tighter text-white uppercase group-hover:translate-x-6 transition-transform leading-none">{t.voiceCardTitle}</h3>
+                <p className="text-white/80 text-lg md:text-2xl mb-14 leading-relaxed font-medium group-hover:text-white transition-colors max-w-sm">{t.voiceCardDesc}</p>
+                <div className="flex items-center gap-6 text-[13px] font-black uppercase tracking-[0.5em] text-white group-hover:gap-12 transition-all">
+                  {t.exploreMore} <i className="fa-solid fa-arrow-right-long text-3xl"></i>
+                </div>
+              </div>
+            </button>
           </div>
+
+          <section className="animate-reveal" style={{ animationDelay: '0.4s' }}>
+            <div className="flex items-center justify-between mb-16">
+              <h4 className="text-[14px] font-[1000] uppercase tracking-[0.8em] text-white/20 flex items-center gap-5">
+                <span className="w-3 h-3 bg-indigo-500 rounded-full animate-pulse shadow-[0_0_10px_#6366f1]"></span>
+                {t.trending}
+              </h4>
+              <div className="h-[1px] flex-1 bg-white/10 ml-12"></div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-10">
+              {[
+                { label: 'Kỹ sư AI', trend: '+245%', icon: 'fa-brain', color: 'text-indigo-400' },
+                { label: 'Kinh tế Xanh', trend: '+182%', icon: 'fa-leaf', color: 'text-emerald-400' },
+                { label: 'An ninh mạng', trend: '+128%', icon: 'fa-user-shield', color: 'text-cyan-400' }
+              ].map((item, i) => (
+                <div key={i} className="group p-12 rounded-[3.5rem] bg-white/[0.02] border border-white/5 flex items-center gap-10 glass hover:bg-white/[0.05] transition-all shadow-xl hover:border-white/10">
+                  <div className={`w-20 h-20 md:w-24 md:h-24 rounded-[2rem] bg-white/[0.04] flex items-center justify-center ${item.color} border border-white/5 group-hover:scale-110 transition-all`}>
+                    <i className={`fa-solid ${item.icon} text-3xl md:text-4xl`}></i>
+                  </div>
+                  <div>
+                    <div className="font-[1000] text-[18px] md:text-[22px] uppercase tracking-tighter text-white/80 group-hover:text-white transition-colors">{item.label}</div>
+                    <div className={`text-[14px] md:text-[16px] font-black tracking-widest ${item.color}`}>{item.trend}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <footer className="pt-10 animate-reveal" style={{ animationDelay: '0.6s' }}>
+            <div className="relative p-16 md:p-40 rounded-[6rem] md:rounded-[8rem] bg-gradient-to-br from-white/[0.04] to-transparent border border-white/[0.1] text-center glass overflow-hidden shadow-2xl">
+              <div className="absolute top-0 left-0 w-full h-[3px] bg-gradient-to-r from-transparent via-indigo-500/50 to-transparent"></div>
+              <i className="fa-solid fa-quote-left text-8xl md:text-[10rem] text-indigo-500/10 mb-16 block"></i>
+              <p className="text-3xl sm:text-5xl md:text-8xl font-[1000] italic mb-16 leading-[1.1] shimmer-text tracking-tighter">
+                "{quote.text}"
+              </p>
+              <div className="flex items-center justify-center gap-10">
+                <span className="h-[1px] w-24 bg-white/10"></span>
+                <span className="text-[14px] md:text-[18px] font-[1000] uppercase tracking-[1em] text-white/30">{quote.author}</span>
+                <span className="h-[1px] w-24 bg-white/10"></span>
+              </div>
+            </div>
+          </footer>
         </div>
       </div>
     </div>

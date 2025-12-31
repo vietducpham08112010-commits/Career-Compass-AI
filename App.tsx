@@ -1,11 +1,10 @@
-
-import React, { useState, useEffect } from 'react';
-import { Auth } from './components/Auth';
-import { Sidebar } from './components/Sidebar';
-import { Dashboard } from './components/Dashboard';
-import { ChatInterface } from './components/ChatInterface';
-import { VoiceInterface } from './components/VoiceInterface';
-import { ViewType, UserProfile, Language, ChatSession } from './types';
+import React, { useState } from 'react';
+import { Auth } from './components/Auth.tsx';
+import { Sidebar } from './components/Sidebar.tsx';
+import { Dashboard } from './components/Dashboard.tsx';
+import { ChatInterface } from './components/ChatInterface.tsx';
+import { VoiceInterface } from './components/VoiceInterface.tsx';
+import { ViewType, UserProfile, Language, ChatSession } from './types.ts';
 
 const App: React.FC = () => {
   const [view, setView] = useState<ViewType>(ViewType.AUTH);
@@ -16,104 +15,99 @@ const App: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const handleLogin = (profile: UserProfile) => {
-    setUser({ ...profile, language });
+    setUser(profile);
     setView(ViewType.DASHBOARD);
   };
 
   const handleLogout = () => {
     setUser(null);
     setView(ViewType.AUTH);
-    setIsSidebarOpen(false);
+    setActiveSessionId(null);
   };
 
-  const toggleLanguage = (lang: Language) => {
-    setLanguage(lang);
-    if (user) {
-      setUser({ ...user, language: lang });
-    }
+  const navigateToView = (v: ViewType) => {
+    setView(v);
+    setIsSidebarOpen(false);
   };
 
   const startNewChat = () => {
     const newId = Date.now().toString();
     setActiveSessionId(newId);
     setView(ViewType.CHAT);
-    setIsSidebarOpen(false);
   };
 
   const selectSession = (id: string) => {
     setActiveSessionId(id);
     setView(ViewType.CHAT);
-    setIsSidebarOpen(false);
   };
 
   const updateSession = (id: string, messages: any[]) => {
     setSessions(prev => {
-      const existingIdx = prev.findIndex(s => s.id === id);
-      const title = messages[1]?.text?.substring(0, 30) + (messages[1]?.text?.length > 30 ? '...' : '') || (language === 'vi' ? 'Hội thoại mới' : 'New Session');
+      const idx = prev.findIndex(s => s.id === id);
+      // Generate a title from the first user message if available
+      const title = messages.find(m => m.role === 'user')?.text?.substring(0, 30) + (messages.length > 1 ? '...' : '') || 'Hội thoại mới';
       
-      if (existingIdx >= 0) {
+      if (idx >= 0) {
         const updated = [...prev];
-        updated[existingIdx] = { ...updated[existingIdx], messages, lastUpdated: new Date() };
+        updated[idx] = { ...updated[idx], messages, lastUpdated: new Date() };
+        if (updated[idx].title === 'Hội thoại mới' && title !== 'Hội thoại mới') {
+          updated[idx].title = title;
+        }
         return updated;
       }
-      
       return [{ id, title, messages, lastUpdated: new Date() }, ...prev];
     });
   };
 
-  const navigateToView = (v: ViewType) => {
-    setView(v);
-    setIsSidebarOpen(false);
-    // Cuộn lên đầu trang khi chuyển view
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  if (view === ViewType.AUTH) {
-    return <Auth onLogin={handleLogin} language={language} setLanguage={setLanguage} />;
+  // Màn hình AUTH là mặc định nếu không có user
+  if (view === ViewType.AUTH || !user) {
+    return (
+      <div className="w-full h-full">
+        <Auth 
+          onLogin={handleLogin} 
+          language={language} 
+          setLanguage={setLanguage} 
+        />
+      </div>
+    );
   }
-
-  const activeSession = sessions.find(s => s.id === activeSessionId);
 
   const renderContent = () => {
     switch (view) {
       case ViewType.DASHBOARD:
-        return <Dashboard user={user!} onNavigate={navigateToView} onNewChat={startNewChat} />;
+        return <Dashboard user={user} onNavigate={navigateToView} onNewChat={startNewChat} />;
       case ViewType.CHAT:
+        // Ensure we have a valid session ID for chat
+        const safeSessionId = activeSessionId || Date.now().toString();
+        if (!activeSessionId) setActiveSessionId(safeSessionId);
+        
         return (
           <ChatInterface 
-            user={user!} 
-            sessionId={activeSessionId!} 
-            initialMessages={activeSession?.messages}
+            user={user} 
+            sessionId={safeSessionId} 
+            initialMessages={sessions.find(s => s.id === safeSessionId)?.messages}
             onUpdateSession={updateSession}
             onNavigateToVoice={() => navigateToView(ViewType.VOICE)}
           />
         );
       case ViewType.VOICE:
-        return <VoiceInterface user={user!} />;
+        return <VoiceInterface user={user} onNavigate={navigateToView} />;
       default:
-        return <Dashboard user={user!} onNavigate={navigateToView} onNewChat={startNewChat} />;
+        return <Dashboard user={user} onNavigate={navigateToView} onNewChat={startNewChat} />;
     }
   };
 
   return (
-    <div className="flex min-h-screen bg-transparent selection:bg-indigo-500/30">
-      {/* Mobile Sidebar Toggle - Trôi nổi cho Mobile */}
-      {/* Fix: Removed view !== ViewType.AUTH because the early return ensures view is not AUTH here */}
-      {!isSidebarOpen && (
-        <button 
-          onClick={() => setIsSidebarOpen(true)}
-          className="lg:hidden fixed top-6 left-6 z-[60] w-12 h-12 bg-white/10 glass rounded-2xl flex items-center justify-center text-white border border-white/20 active:scale-90 transition-all shadow-xl"
-        >
-          <i className="fa-solid fa-bars-staggered"></i>
-        </button>
-      )}
+    <div className="flex h-screen bg-transparent selection:bg-indigo-500/30 overflow-hidden w-full">
+      <button 
+        onClick={() => setIsSidebarOpen(true)}
+        className="lg:hidden fixed top-6 left-6 z-[60] w-12 h-12 bg-white/5 glass rounded-2xl flex items-center justify-center text-white border border-white/20 hover:bg-white/10 transition-colors"
+      >
+        <i className="fa-solid fa-bars-staggered"></i>
+      </button>
 
-      {/* Mobile Sidebar Overlay */}
       {isSidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[60] lg:hidden"
-          onClick={() => setIsSidebarOpen(false)}
-        />
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[60] lg:hidden" onClick={() => setIsSidebarOpen(false)} />
       )}
 
       <Sidebar 
@@ -122,16 +116,17 @@ const App: React.FC = () => {
         user={user} 
         onLogout={handleLogout}
         language={language}
-        setLanguage={toggleLanguage}
+        setLanguage={setLanguage}
         sessions={sessions}
         activeSessionId={activeSessionId}
         onSelectSession={selectSession}
         onNewChat={startNewChat}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        onUpdateUser={(updated) => setUser({...user, ...updated})}
       />
       
-      <main className="flex-1 flex flex-col min-w-0 w-full">
+      <main className="flex-1 flex flex-col min-w-0 w-full relative h-full overflow-hidden">
         {renderContent()}
       </main>
     </div>

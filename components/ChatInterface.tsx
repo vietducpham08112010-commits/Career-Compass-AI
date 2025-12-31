@@ -1,8 +1,7 @@
-
 import React, { useState, useRef, useEffect } from 'react';
-import { GoogleGenAI } from '@google/genai';
-import { Message, UserProfile, translations, thinkingMessages } from '../types';
-import { Logo } from './Logo';
+import { Message, UserProfile, translations, loadingSteps } from '../types.ts';
+import { Logo } from './Logo.tsx';
+import { GoogleGenAI } from "@google/genai";
 
 interface ChatInterfaceProps {
   user: UserProfile;
@@ -13,129 +12,245 @@ interface ChatInterfaceProps {
 }
 
 export const ChatInterface: React.FC<ChatInterfaceProps> = ({ user, sessionId, initialMessages, onUpdateSession, onNavigateToVoice }) => {
-  const t = translations[user.language];
-  const [messages, setMessages] = useState<Message[]>(initialMessages || []);
+  const t = translations['vi'];
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [currentThinkingMsg, setCurrentThinkingMsg] = useState('');
+  const [loadingStep, setLoadingStep] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  
+  const chatRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const initRef = useRef(false);
 
   useEffect(() => {
     if (initialMessages && initialMessages.length > 0) {
       setMessages(initialMessages);
+      setIsInitialized(true);
+      initRef.current = true;
     } else {
-      setMessages([{ 
-        role: 'model', 
-        text: t.welcomeMsg.replace('{name}', user.name), 
-        timestamp: new Date() 
-      }]);
+      setMessages([]);
+      setIsInitialized(false);
+      initRef.current = false;
     }
-  }, [sessionId, t.welcomeMsg, user.name, initialMessages]);
+    setErrorMsg(null);
+  }, [sessionId, initialMessages]);
+
+  const initGeminiChat = async () => {
+    if (initRef.current && chatRef.current) return;
+
+    setIsLoading(true);
+    setLoadingStep(0);
+
+    const interval = setInterval(() => {
+      setLoadingStep(prev => (prev + 1) % loadingSteps.vi.length);
+    }, 1200);
+
+    try {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      const apiKey = process.env.API_KEY;
+      
+      if (!apiKey || apiKey === "") {
+        throw new Error("API Key chưa được cấu hình (process.env.API_KEY trống).");
+      }
+
+      const ai = new GoogleGenAI({ apiKey });
+      
+      const history = messages.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text }]
+      }));
+
+      const chat = ai.chats.create({
+        model: 'gemini-3-flash-preview',
+        history: history,
+        config: {
+          systemInstruction: `Bạn là Career Compass AI, chuyên gia tư vấn hướng nghiệp. Tên người dùng: ${user.name}. Trả lời ngắn gọn, format Markdown đẹp.`,
+        },
+      });
+      
+      chatRef.current = chat;
+      setIsInitialized(true);
+      initRef.current = true;
+      setErrorMsg(null);
+
+      if (messages.length === 0) {
+        setMessages([{ role: 'model', text: t.welcomeMsg.replace('{name}', user.name), timestamp: new Date() }]);
+      }
+    } catch (err: any) {
+      console.error("Init AI Fail:", err);
+      setErrorMsg(err.message || "Không thể kết nối với AI Server.");
+      setIsInitialized(true); 
+    } finally {
+      clearInterval(interval);
+      setIsLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, isLoading]);
+    if (messages.length > 0 && isInitialized) {
+      onUpdateSession(sessionId, messages);
+    }
+  }, [messages, isInitialized, sessionId, onUpdateSession]);
 
-  const handleSendMessage = async (textOverride?: string) => {
-    const messageText = textOverride || input;
-    if (!messageText.trim() || isLoading) return;
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!input.trim() || isThinking) return;
 
-    const userMessage: Message = { role: 'user', text: messageText, timestamp: new Date() };
-    const updatedMessages = [...messages, userMessage];
-    setMessages(updatedMessages);
+    const userText = input.trim();
     setInput('');
-    setIsLoading(true);
-
-    const msgs = thinkingMessages[user.language];
-    setCurrentThinkingMsg(msgs[Math.floor(Math.random() * msgs.length)]);
+    setMessages(prev => [...prev, { role: 'user', text: userText, timestamp: new Date() }]);
+    setIsThinking(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: [...updatedMessages.map(m => ({
-          role: m.role === 'model' ? 'model' : 'user',
-          parts: [{ text: m.text }]
-        }))],
-        config: { 
-          systemInstruction: `Bạn là Career Compass AI Coach cho người dùng tên ${user.name}. Tư vấn thông thái, súc tích và hoàn toàn bằng tiếng Việt.` 
-        }
-      });
-      
-      const modelMessage: Message = { role: 'model', text: response.text || '...', timestamp: new Date() };
-      const final: Message[] = [...updatedMessages, modelMessage];
-      setMessages(final);
-      onUpdateSession(sessionId, final);
-    } catch (e) {
-      const errorMessage: Message = { role: 'model', text: user.language === 'vi' ? 'Lỗi kết nối...' : 'Connection error...', timestamp: new Date() };
-      setMessages(prev => [...prev, errorMessage]);
+      if (!chatRef.current) {
+         // Retry connection
+         const apiKey = process.env.API_KEY;
+         if (apiKey) {
+           const ai = new GoogleGenAI({ apiKey });
+           const history = messages.map(m => ({
+              role: m.role === 'user' ? 'user' : 'model',
+              parts: [{ text: m.text }]
+           }));
+           chatRef.current = ai.chats.create({
+              model: 'gemini-3-flash-preview',
+              history: history,
+              config: { systemInstruction: `Tư vấn cho ${user.name}.` }
+           });
+         } else {
+             throw new Error("Missing API Key");
+         }
+      }
+
+      if (chatRef.current) {
+        const response = await chatRef.current.sendMessage({ message: userText });
+        setMessages(prev => [...prev, { role: 'model', text: response.text || "...", timestamp: new Date() }]);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setMessages(prev => [...prev, { role: 'model', text: `Lỗi: ${err.message}. Vui lòng kiểm tra API Key.`, timestamp: new Date() }]);
     } finally {
-      setIsLoading(false);
+      setIsThinking(false);
     }
   };
 
-  return (
-    <div className="flex-1 flex flex-col h-full bg-transparent relative pb-safe">
-      {/* Header */}
-      <header className="px-6 py-5 border-b border-white/10 glass flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-4 ml-14 lg:ml-0">
-          <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-xl">
-            <Logo size={26} isThinking={isLoading} />
-          </div>
-          <div>
-            <h2 className="text-sm font-black text-white leading-tight uppercase tracking-tight">{t.coachTitle}</h2>
-            <div className="flex items-center gap-2 text-[8px] text-indigo-400 font-black uppercase tracking-widest">
-              <span className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-pulse"></span>
-              {t.aiCoachActive}
-            </div>
+  if (!isInitialized) {
+    if (isLoading) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 animate-reveal">
+          <div className="max-w-md w-full glass p-12 rounded-[3rem] text-center space-y-10 relative overflow-hidden shadow-2xl">
+             <div className="absolute inset-0 bg-indigo-500/10 blur-3xl animate-pulse"></div>
+             <div className="relative z-10 flex justify-center">
+               <Logo size={100} isThinking={true} />
+             </div>
+             <div className="relative z-10 min-h-[60px] flex flex-col items-center justify-center space-y-4">
+               <h2 className="text-sm font-black shimmer-text uppercase tracking-[0.2em] leading-relaxed">
+                 {loadingSteps.vi[loadingStep]}
+               </h2>
+               <div className="flex gap-1.5">
+                  <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce"></div>
+                  <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce delay-75"></div>
+                  <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce delay-150"></div>
+               </div>
+             </div>
           </div>
         </div>
-      </header>
+      );
+    }
 
-      {/* Messages area */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-6 space-y-8 custom-scrollbar min-h-0">
-        <div className="max-w-3xl mx-auto space-y-8 pb-10">
-          {messages.map((msg, i) => (
-            <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-reveal`}>
-              <div className={`flex max-w-[85%] md:max-w-[75%] gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                <div className={`w-10 h-10 rounded-xl flex-shrink-0 flex items-center justify-center border shadow-lg ${msg.role === 'user' ? 'bg-indigo-600 border-indigo-400' : 'bg-white/5 border-white/10'}`}>
-                  {msg.role === 'user' ? <img src={user.avatar} className="w-full h-full rounded-xl" alt="" /> : <Logo size={18} />}
-                </div>
-                <div className={`px-6 py-4 rounded-3xl text-sm md:text-base leading-relaxed ${msg.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-white/5 border border-white/10 text-white rounded-tl-none glass glow-border'}`}>
-                  <p className="font-bold tracking-tight whitespace-pre-wrap">{msg.text}</p>
-                </div>
-              </div>
-            </div>
-          ))}
-          {isLoading && (
-            <div className="flex justify-start animate-reveal">
-              <div className="flex gap-4 items-center">
-                <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center"><Logo size={18} isThinking /></div>
-                <div className="px-6 py-3 bg-white/5 border border-white/10 rounded-3xl rounded-tl-none glass">
-                   <span className="text-[10px] md:text-xs font-black uppercase tracking-widest text-indigo-300 animate-pulse">{currentThinkingMsg}</span>
-                </div>
-              </div>
-            </div>
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6 animate-reveal">
+        <div className="max-w-md w-full glass p-12 rounded-[3rem] text-center space-y-8 shadow-2xl relative overflow-hidden">
+          {errorMsg && (
+             <div className="absolute inset-x-0 top-0 bg-red-500/80 text-white text-[10px] font-bold py-2 uppercase tracking-widest">
+               {errorMsg}
+             </div>
           )}
+          <div className="flex justify-center mt-4">
+            <Logo size={100} isThinking={isThinking} />
+          </div>
+          <div className="space-y-4">
+            <h2 className="text-3xl font-black shimmer-text uppercase tracking-tight">Career Compass AI</h2>
+            <p className="text-white/40 text-sm font-medium leading-relaxed">Sẵn sàng để khám phá lộ trình sự nghiệp tương lai của bạn?</p>
+          </div>
+          <button onClick={initGeminiChat} className="w-full py-5 bg-white text-black rounded-2xl font-black uppercase tracking-widest text-xs hover:scale-105 active:scale-95 transition-all shadow-[0_10px_30px_-10px_rgba(255,255,255,0.3)]">
+            Kích hoạt Hệ thống
+          </button>
         </div>
       </div>
+    );
+  }
 
-      {/* Input area */}
-      <div className="p-6 md:px-12 lg:px-24 bg-transparent border-t border-white/5">
-        <form onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }} className="max-w-3xl mx-auto relative group">
-          <input 
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={t.inputPlaceholder}
-            className="w-full pl-8 pr-32 py-5 bg-white/5 glass border border-white/10 rounded-2xl focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all text-white font-bold text-sm md:text-base"
-          />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
-            <button type="button" onClick={onNavigateToVoice} className="w-10 h-10 rounded-xl text-white/30 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center"><i className="fa-solid fa-microphone text-lg"></i></button>
-            <button type="submit" disabled={isLoading || !input.trim()} className={`w-12 h-10 rounded-xl transition-all flex items-center justify-center ${input.trim() ? 'bg-indigo-600 text-white shadow-lg' : 'bg-white/5 text-white/10'}`}><i className="fa-solid fa-paper-plane text-sm"></i></button>
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-hidden animate-reveal relative">
+      <header className="px-6 py-4 flex items-center justify-between glass border-b border-white/5 z-20">
+        <div className="flex items-center gap-4">
+          <Logo size={32} isThinking={isThinking} />
+          <h2 className="text-xs font-black uppercase tracking-widest text-white/80">{t.coachTitle}</h2>
+        </div>
+        <button onClick={onNavigateToVoice} className="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-2 border border-white/5">
+          <i className="fa-solid fa-microphone-lines text-indigo-400"></i> Live
+        </button>
+      </header>
+      
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 no-scrollbar z-10">
+        {messages.map((m, i) => (
+          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} animate-reveal`}>
+            {m.role === 'model' && (
+              <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center mr-3 mt-1 border border-white/10 flex-shrink-0">
+                <Logo size={16} />
+              </div>
+            )}
+            <div className={`max-w-[85%] md:max-w-[70%] px-6 py-4 rounded-[1.5rem] text-sm leading-relaxed shadow-lg backdrop-blur-sm ${
+              m.role === 'user' 
+                ? 'bg-indigo-600 text-white rounded-tr-sm' 
+                : 'bg-white/5 border border-white/10 text-white/90 rounded-tl-sm'
+            }`}>
+              {m.text}
+            </div>
           </div>
+        ))}
+        {isThinking && (
+          <div className="flex justify-start animate-reveal">
+             <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center mr-3 mt-1 border border-white/10 flex-shrink-0">
+                <Logo size={16} isThinking={true} />
+              </div>
+            <div className="bg-white/5 border border-white/10 px-6 py-4 rounded-[1.5rem] rounded-tl-sm">
+              <div className="flex gap-1.5">
+                <div className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce"></div>
+                <div className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce [animation-delay:0.2s]"></div>
+                <div className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce [animation-delay:0.4s]"></div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="p-4 md:p-6 border-t border-white/5 bg-black/40 backdrop-blur-lg z-20">
+        <form onSubmit={handleSendMessage} className="max-w-4xl mx-auto relative group">
+          <input 
+            type="text" value={input} onChange={e => setInput(e.target.value)}
+            placeholder={t.inputPlaceholder}
+            disabled={isThinking}
+            className="w-full bg-white/5 border border-white/10 py-5 px-8 rounded-[2rem] focus:outline-none focus:border-indigo-500/50 focus:bg-white/10 transition-all text-sm text-white placeholder:text-white/20"
+          />
+          <button 
+            type="submit" 
+            disabled={!input.trim() || isThinking} 
+            className={`absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+              input.trim() && !isThinking
+                ? 'bg-indigo-600 text-white shadow-lg hover:scale-110 active:scale-95' 
+                : 'bg-transparent text-white/10'
+            }`}
+          >
+            <i className="fa-solid fa-paper-plane text-xs"></i>
+          </button>
         </form>
       </div>
     </div>

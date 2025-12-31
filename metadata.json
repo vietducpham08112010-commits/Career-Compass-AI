@@ -1,6 +1,6 @@
 {
   "name": "Career Compass AI",
-  "description": "A comprehensive career guidance platform featuring AI-powered chat and real-time voice consultations to help you find your professional path.",
+  "description": "Nền tảng hướng nghiệp toàn diện với tư vấn AI trực tiếp qua văn bản và giọng nói.",
   "requestFramePermissions": [
     "microphone"
   ]
